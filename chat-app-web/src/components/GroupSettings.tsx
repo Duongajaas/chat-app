@@ -175,48 +175,57 @@ export function GroupSettings({ conversation, onClose }: { conversation: Convers
         </li>)}</ul>
       </>}
 
-      <div style={{ marginTop: 16, marginBottom: 16 }}>
-        <button
-          type="button"
-          disabled={busy || loadingLogs}
-          onClick={async () => {
-            setShowAuditLogs(true);
-            setLoadingLogs(true);
-            try {
-              const logs = await groupsApi.auditLogs(id);
-              if (current()) setAuditLogs(logs);
-            } catch (e) {
-              if (current()) setError(extractErrorMessage(e));
-            } finally {
-              if (current()) setLoadingLogs(false);
-            }
-          }}
-          style={{ width: "100%", padding: "8px", borderRadius: 6, background: "none", border: "1px solid var(--color-border, #ccc)", cursor: "pointer" }}
-        >
-          📋 {loadingLogs ? "Đang tải nhật ký..." : "Xem nhật ký hoạt động nhóm (Audit Log)"}
-        </button>
-      </div>
-
-      {showAuditLogs && (
-        <div style={{ border: "1px solid var(--color-border, #ccc)", borderRadius: 6, padding: 12, marginBottom: 16, maxHeight: 180, overflowY: "auto", fontSize: "0.85rem" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <strong>Nhật ký nhóm:</strong>
-            <button type="button" onClick={() => setShowAuditLogs(false)} style={{ background: "none", border: "none", cursor: "pointer" }}>✕ Đóng</button>
-          </div>
-          {auditLogs.length === 0 ? (
-            <p style={{ color: "#888", margin: 0 }}>Chưa có hoạt động nào được ghi lại.</p>
-          ) : (
-            <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-              {auditLogs.map((log) => (
-                <li key={log.id} style={{ borderBottom: "1px solid #eee", padding: "6px 0" }}>
-                  <div><strong>{log.action}</strong> - <span style={{ color: "#888" }}>{new Date(log.createdAt).toLocaleString("vi-VN")}</span></div>
-                  {log.details && <div style={{ color: "#666", fontSize: "0.8rem" }}>{log.details}</div>}
-                </li>
-              ))}
-            </ul>
-          )}
+      {can("ViewAudit") && <>
+        <div style={{ marginTop: 16, marginBottom: 16 }}>
+          <button
+            type="button"
+            disabled={busy || loadingLogs}
+            onClick={async () => {
+              setError("");
+              setAuditLogs([]);
+              setShowAuditLogs(true);
+              setLoadingLogs(true);
+              try {
+                const logs = await groupsApi.auditLogs(id);
+                if (current()) setAuditLogs(logs);
+              } catch (e) {
+                if (current()) {
+                  setShowAuditLogs(false);
+                  setError(extractErrorMessage(e));
+                }
+              } finally {
+                if (current()) setLoadingLogs(false);
+              }
+            }}
+            style={{ width: "100%", padding: "8px", borderRadius: 6, background: "none", border: "1px solid var(--color-border, #ccc)", cursor: "pointer" }}
+          >
+            📋 {loadingLogs ? "Đang tải nhật ký..." : "Xem nhật ký hoạt động nhóm (Audit Log)"}
+          </button>
         </div>
-      )}
+
+        {showAuditLogs && (
+          <div style={{ border: "1px solid var(--color-border, #ccc)", borderRadius: 6, padding: 12, marginBottom: 16, maxHeight: 180, overflowY: "auto", fontSize: "0.85rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <strong>Nhật ký nhóm:</strong>
+              <button type="button" onClick={() => setShowAuditLogs(false)} style={{ background: "none", border: "none", cursor: "pointer" }}>✕ Đóng</button>
+            </div>
+            {loadingLogs ? (
+              <p style={{ color: "#888", margin: 0 }}>Đang tải nhật ký…</p>
+            ) : auditLogs.length === 0 ? (
+              <p style={{ color: "#888", margin: 0 }}>Chưa có hoạt động nào được ghi lại.</p>
+            ) : (
+              <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                {auditLogs.map((log) => (
+                  <li key={log.id} style={{ borderBottom: "1px solid #eee", padding: "6px 0" }}>
+                    <div><strong>{log.action}</strong> - <span style={{ color: "#888" }}>{new Date(log.createdAt).toLocaleString("vi-VN")}</span></div>
+                    {log.details && <div style={{ color: "#666", fontSize: "0.8rem" }}>{log.details}</div>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </>}
 
       <button className="group-settings__leave" disabled={busy || loading} onClick={() => {
         const successor = members.filter(m => m.role !== "Owner").sort((a, b) =>
