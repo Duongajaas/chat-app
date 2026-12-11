@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function groupApi(page: Page, role: "Owner" | "Member" = "Owner") {
+async function groupApi(page: Page, role: "Owner" | "Member" = "Owner", options: { auditLogsForbidden?: boolean } = {}) {
   const token = `header.${Buffer.from(JSON.stringify({ exp: 4102444800 })).toString("base64url")}.signature`;
   const user = { id: "owner", username: "owner", fullName: "Owner", isVerified: true };
   let version = 1;
@@ -18,7 +18,7 @@ async function groupApi(page: Page, role: "Owner" | "Member" = "Owner") {
   ];
   const group = () => ({
     id: "group", name: "Nhóm kiểm thử", type: "Group", role: left ? null : role, hasLeft: left, isHidden: left,
-    permissions: left ? [] : role === "Owner" ? ["RenameGroup", "AddMember", "ManageRoles", "ManageInvites", "ChangeAvatar", "PinMessage"] : ["AddMember", "ChangeAvatar", "PinMessage"],
+    permissions: left ? [] : role === "Owner" ? ["RenameGroup", "AddMember", "ManageRoles", "ManageInvites", "ChangeAvatar", "PinMessage", "ViewAudit"] : ["AddMember", "ChangeAvatar", "PinMessage"],
     avatarUrl, memberCount: 2, version, unreadCount: 0, createdAt: "2026-01-01", lastMessageAt: "2026-01-02",
   });
   await page.route("**/hubs/**", r => r.fulfill({ status: 503 }));
@@ -64,6 +64,12 @@ async function groupApi(page: Page, role: "Owner" | "Member" = "Owner") {
         return route.fulfill({ json: { id: "invite", code: "secret-invite", maxUses: 100, usedCount: 0, expiresAt: "2026-10-01" } });
       }
       return route.fulfill({ json: [] });
+    }
+    if (path.endsWith("/audit-logs")) {
+      if (options.auditLogsForbidden) {
+        return route.fulfill({ status: 403, json: { message: "Chỉ Owner hoặc Admin mới có quyền xem nhật ký kiểm toán." } });
+      }
+      return route.fulfill({ json: [{ id: "log1", conversationId: "group", action: "RENAME_GROUP", createdAt: "2026-09-14" }] });
     }
     return route.fulfill({ json: {} });
   });
@@ -277,6 +283,32 @@ test("pins coalesces visibility events and invalidations without overlapping req
   release!();
   await expect.poll(() => requests).toBe(3);
   expect(peak).toBe(1);
+});
+
+test("member does not see audit log button in group settings", async ({ page }) => {
+  await groupApi(page, "Member"); await page.goto("/");
+  await page.getByRole("button", { name: "Thông tin hội thoại", exact: true }).click();
+  await page.getByRole("button", { name: "Thông tin nhóm", exact: true }).click();
+  await expect(page.locator(".group-settings__member").filter({ hasText: "Nguyễn An" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Xem nhật ký hoạt động nhóm/ })).toHaveCount(0);
+});
+
+test("owner can view group audit logs", async ({ page }) => {
+  await groupApi(page); await page.goto("/");
+  await page.getByRole("button", { name: "Thông tin hội thoại", exact: true }).click();
+  await page.getByRole("button", { name: "Thông tin nhóm", exact: true }).click();
+  await page.getByRole("button", { name: /Xem nhật ký hoạt động nhóm/ }).click();
+  await expect(page.getByText("RENAME_GROUP")).toBeVisible();
+});
+
+test("owner sees error alert without empty state when audit logs return 403", async ({ page }) => {
+  await groupApi(page, "Owner", { auditLogsForbidden: true }); await page.goto("/");
+  await page.getByRole("button", { name: "Thông tin hội thoại", exact: true }).click();
+  await page.getByRole("button", { name: "Thông tin nhóm", exact: true }).click();
+  const modal = page.getByRole("dialog", { name: "Thông tin nhóm", exact: true });
+  await modal.getByRole("button", { name: /Xem nhật ký hoạt động nhóm/ }).click();
+  await expect(modal.getByRole("alert")).toContainText("Chỉ Owner hoặc Admin mới có quyền xem nhật ký kiểm toán.");
+  await expect(modal.getByText("Chưa có hoạt động nào được ghi lại.")).toHaveCount(0);
 });
 
 
