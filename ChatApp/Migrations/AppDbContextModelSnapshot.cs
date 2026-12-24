@@ -1546,6 +1546,11 @@ namespace ChatApp.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
 
+                    b.Property<string>("StickerName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("sticker_name");
+
                     b.Property<string>("StorageKey")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1863,6 +1868,40 @@ namespace ChatApp.Migrations
                         .HasDatabaseName("ix_users_username");
 
                     b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("ChatApp.Models.UserAvatar", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("content");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_user_avatars");
+
+                    b.ToTable("user_avatars", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_avatar_size", "octet_length(content) BETWEEN 1 AND 5242880");
+                        });
                 });
 
             modelBuilder.Entity("ChatApp.Models.UserDevice", b =>
@@ -2409,6 +2448,16 @@ namespace ChatApp.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_scheduled_messages_users_sender_id");
+                });
+
+            modelBuilder.Entity("ChatApp.Models.UserAvatar", b =>
+                {
+                    b.HasOne("ChatApp.Models.User", null)
+                        .WithOne()
+                        .HasForeignKey("ChatApp.Models.UserAvatar", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_avatars_users_user_id");
                 });
 
             modelBuilder.Entity("ChatApp.Models.UserDevice", b =>

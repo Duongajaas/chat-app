@@ -18,6 +18,44 @@ public class MessageReader(AppDbContext db)
         MessageVisibility.Readable(db, user, conversation).Where(m =>
             !db.MessageDeletions.Any(d => d.MessageId == m.Id && d.UserId == user));
 
+    public async Task<MessageSearchPage> SearchAsync(Guid user, Guid conversation, string? query, long? before, CancellationToken ct)
+    {
+        query = query?.Trim();
+        if (string.IsNullOrEmpty(query) || query.Length > 120 || query.Contains('\0') || before <= 0)
+            throw AppException.BadRequest("Từ khóa phải có từ 1 đến 120 ký tự và vị trí tìm kiếm phải hợp lệ.");
+        await EnsureMembershipAsync(user, conversation, ct);
+
+        const int pageSize = 20;
+        var pattern = "%" + query.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        var matches = Visible(user, conversation).AsNoTracking().Where(m => m.DeletedAt == null &&
+            m.Type != MessageType.CallLog && m.Content != null && EF.Functions.ILike(m.Content, pattern, "\\"));
+        if (before.HasValue) matches = matches.Where(m => m.Sequence < before.Value);
+        var items = await matches.OrderByDescending(m => m.Sequence).Take(pageSize + 1)
+            .Select(m => new MessageSearchResult(m.Id, m.SenderId,
+                db.Users.Where(u => u.Id == m.SenderId).Select(u => u.FullName).FirstOrDefault(),
+                m.Sequence, m.Content!, m.CreatedAt)).ToListAsync(ct);
+        var hasMore = items.Count > pageSize;
+        if (hasMore) items.RemoveAt(pageSize);
+        return new(items, hasMore ? items[^1].Sequence : null);
+    }
+
+    public async Task<List<MessageResponse>> AroundAsync(Guid user, Guid conversation, Guid messageId, CancellationToken ct)
+    {
+        await EnsureMembershipAsync(user, conversation, ct);
+        var visible = Visible(user, conversation).AsNoTracking();
+        var target = await visible.SingleOrDefaultAsync(m => m.Id == messageId && m.DeletedAt == null, ct)
+            ?? throw AppException.NotFound("Tin nhắn không khả dụng.");
+        const int contextSize = 15;
+        var earlier = await visible.Where(m => m.Sequence < target.Sequence)
+            .OrderByDescending(m => m.Sequence).Take(contextSize).ToListAsync(ct);
+        var later = await visible.Where(m => m.Sequence > target.Sequence)
+            .OrderBy(m => m.Sequence).Take(contextSize).ToListAsync(ct);
+        earlier.Reverse();
+        earlier.Add(target);
+        earlier.AddRange(later);
+        return await BuildAsync(user, conversation, earlier, ct);
+    }
+
     public async Task<List<MessageResponse>> ReadAsync(Guid user, Guid conversation, Guid[] ids, CancellationToken ct = default)
     {
         await EnsureMembershipAsync(user, conversation, ct);

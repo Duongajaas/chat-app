@@ -10,12 +10,13 @@ import { collectMentions, prependReplyMention, type MentionInput } from "../util
 import { MessageText } from "./MessageText";
 import { ReplyingToBar } from "./ReplyingToBar";
 import { PinnedMessages, ForwardMessage } from "./MessageTools";
+import { MessageSearch } from "./MessageSearch";
 import { getSessionVersion } from "../api/client";
 import { extractErrorMessage } from "../api/auth";
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { GroupSettings } from "./GroupSettings";
 import { Avatar } from "./Avatar";
-import { PhoneIcon, VideoIcon, SendIcon, PaperclipIcon, SmileIcon, MoreIcon, ReplyIcon, ForwardIcon, PinIcon, ArrowLeftIcon, CloseIcon } from "./icons";
+import { PhoneIcon, VideoIcon, SendIcon, PaperclipIcon, SmileIcon, MoreIcon, ReplyIcon, ForwardIcon, PinIcon, ArrowLeftIcon, CloseIcon, SearchIcon } from "./icons";
 import type { Conversation, ChatMessage, ExpressionMedia } from "../types";
 import type { ExpressionTab } from "./ExpressionPicker";
 import { insertEmojiAtSelection } from "../utils/expressions";
@@ -105,6 +106,10 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
     return () => clearTimeout(timer);
   }, [highlightedMessage]);
   const [visibleHistory, setVisibleHistory] = useState<{ conversationId: string; count: number } | null>(null);
+  const [searchConversationId, setSearchConversationId] = useState<string | null>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const [searchHistory, setSearchHistory] = useState<{ conversationId: string; targetId: string; messages: ChatMessage[] } | null>(null);
+  const history = searchHistory?.conversationId === conversation?.id ? searchHistory : null;
   const [openMessageId, setOpenMessageId] = useState<string | null>(null);
   const [activeActionId, setActiveActionId] = useState<string | null>(null);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
@@ -140,7 +145,8 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
   const { loadOlder, isLoading: isLoadingOlder, hasMore, scrollContainerRef } = useLoadOlderMessages(conversation?.id ?? null);
   const hasNewMessageBelow = useChatStore((state) => conversation ? state.hasNewMessageBelowByConversation[conversation.id] ?? false : false);
   const visibleCount = visibleHistory && visibleHistory.conversationId === conversation?.id ? visibleHistory.count : 120;
-  const visibleMessages = messages.slice(-visibleCount);
+  const visibleMessages = history ? history.messages.filter(m => !hiddenIds[m.id])
+    .map(m => deletedIds[m.id] ? { ...m, status: "Deleted" as const } : m) : messages.slice(-visibleCount);
   const hasCachedOlder = messages.length > visibleCount;
   const markNewMessageBelow = useChatStore((state) => state.markNewMessageBelow);
   const clearNewMessageBelow = useChatStore((state) => state.clearNewMessageBelow);
@@ -150,6 +156,7 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
     currentUserId: user?.id,
     scrollContainerRef,
     isNearBottomRef,
+    paused: history != null,
     onNewMessageWhileScrolledUp: () => {
       if (conversation) markNewMessageBelow(conversation.id);
     },
@@ -163,8 +170,19 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
   useEffect(() => {
     setIsActionsMenuOpen(false);
     setHighlightedMessage(null); setShowGroup(false); setReply(null); setForward(null); setMentioned(null); setContextMessage(null);
-    setPickerTab(null);
+    setPickerTab(null); setSearchConversationId(null); setSearchHistory(null);
   }, [conversation?.id]);
+
+  useEffect(() => {
+    if (!history) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById("message-" + history.targetId);
+      target?.scrollIntoView({ block: "center" });
+      target?.querySelector<HTMLElement>(".message-bubble")?.focus({ preventScroll: true });
+      setHighlightedMessage(history.targetId);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [history]);
 
   useEffect(() => {
     const sentinel = bottomSentinelRef.current;
@@ -176,14 +194,14 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
         const nearBottom = entry.isIntersecting;
         isNearBottomRef.current = nearBottom;
         setNearBottom(nearBottom);
-        if (nearBottom && conversation) clearNewMessageBelow(conversation.id);
+        if (nearBottom && conversation && !history) clearNewMessageBelow(conversation.id);
       },
       { root: container, threshold: 0.1 }
     );
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [conversation?.id, clearNewMessageBelow, scrollContainerRef]);
+  }, [conversation?.id, clearNewMessageBelow, scrollContainerRef, history]);
 
   useEffect(() => {
     const update = () => setVisible(document.visibilityState === "visible" && document.hasFocus());
@@ -231,9 +249,9 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
       if (!valid()) return;
       if (!fresh || ["Deleted", "Hidden", "Unavailable"].includes(fresh.status ?? "")) { setActionError("Tin nhắn gốc không khả dụng."); return; }
       setActionError("");
-      const index = messages.findIndex(m => m.id === fresh.id);
+      const index = (history ? visibleMessages : messages).findIndex(m => m.id === fresh.id);
       if (index >= 0) {
-        setVisibleHistory({ conversationId: id, count: Math.max(120, messages.length - index) });
+        if (!history) setVisibleHistory({ conversationId: id, count: Math.max(120, messages.length - index) });
         requestAnimationFrame(() => requestAnimationFrame(() => {
           if (!valid()) return;
           document.getElementById("message-" + fresh.id)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
@@ -244,10 +262,10 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
   }
   const lastSequence = messages.reduce((max, m) => Number.isSafeInteger(m.sequence) && m.sequence < Number.MAX_SAFE_INTEGER ? Math.max(max, m.sequence) : max, 0);
   useEffect(() => {
-    if (!conversation || conversation.hasLeft || conversation.closedAt || !nearBottom || !visible || !lastSequence || connectionStatus !== "connected") return;
+    if (!conversation || history || conversation.hasLeft || conversation.closedAt || !nearBottom || !visible || !lastSequence || connectionStatus !== "connected") return;
     const timer = setTimeout(() => { void markConversationAsRead(conversation.id, lastSequence).catch(() => undefined); }, 300);
     return () => clearTimeout(timer);
-  }, [conversation?.id, conversation?.hasLeft, conversation?.closedAt, nearBottom, visible, lastSequence, connectionStatus]);
+  }, [conversation?.id, conversation?.hasLeft, conversation?.closedAt, nearBottom, visible, lastSequence, connectionStatus, history]);
 
   if (!conversation) {
     return (
@@ -255,6 +273,12 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
         <p>Chọn một cuộc trò chuyện để bắt đầu nhắn tin</p>
       </section>
     );
+  }
+
+  function returnToLatest() {
+    setSearchHistory(null);
+    setHighlightedMessage(null);
+    requestAnimationFrame(() => scrollToBottom("auto"));
   }
 
   async function handleAttachmentPicked(file: File | undefined, kind: "image" | "file") {
@@ -274,6 +298,7 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
       if (session !== getSessionVersion() || useChatStore.getState().activeConversationId !== targetConversationId) return;
       onSendMessage("", { assetId: uploaded.assetId, replyToMessageId: reply?.id, attachmentName: uploaded.fileName || file.name });
       setReply(null);
+      if (history) returnToLatest();
     } catch (error) {
       // uploadMedia rejects oversize files with a plain Error before any request is made.
       if (session === getSessionVersion()) setActionError(extractErrorMessage(error,
@@ -290,6 +315,7 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
     onSendMessage(draft, { replyToMessageId: reply?.id, mentions: conversation?.type === "Group" ? collectMentions(draft, members.filter(m => m.userId !== user?.id)) : [] });
     setReply(null);
     setDraft("");
+    if (history) returnToLatest();
   }
 
   const conversationId = conversation.id;
@@ -352,6 +378,7 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
     if (isBlocked || !user || activeConversation.current !== conversationId) return;
     onSendMessage("", { expression: media, replyToMessageId: reply?.id });
     setReply(null); setPickerTab(null); composerInput.current?.focus();
+    if (history) returnToLatest();
   }
 
   async function deleteForEveryone(message: ChatMessage) {
@@ -398,6 +425,9 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
           </div>
         </div>
         <div className="chat-window__actions">
+          <button ref={searchButton} className="icon-btn" type="button" aria-label="Tìm tin nhắn"
+            title="Tìm tin nhắn" aria-expanded={searchConversationId === conversation.id}
+            onClick={() => setSearchConversationId(searchConversationId === conversation.id ? null : conversation.id)}><SearchIcon size={20} /></button>
           <button className={`icon-btn ${infoOpen[conversation.id] ? "is-active" : ""}`} aria-label="Thông tin hội thoại" aria-expanded={!!infoOpen[conversation.id]} onClick={() => setInfoOpen(prev => ({ ...prev, [conversation.id]: !prev[conversation.id] }))}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>
           </button>
@@ -424,6 +454,15 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
         </div>
       </header>
 
+      {searchConversationId === conversation.id && <MessageSearch key={conversation.id} conversationId={conversation.id} accountId={user?.id}
+        onClose={() => { setSearchConversationId(null); searchButton.current?.focus(); }}
+        onOpen={(targetId, rows) => {
+          setContextMessage(null);
+          setSearchHistory({ conversationId: conversation.id, targetId, messages: rows });
+        }} />}
+      {history && <div className="message-search__history">
+        <button type="button" className="btn btn-secondary" onClick={returnToLatest}>Về tin nhắn mới nhất</button>
+      </div>}
       {forward && <ForwardMessage message={forward} conversations={conversations} onClose={() => setForward(null)} />}
       {contextMessage && <section className="group-settings" aria-label="Tin nhắn tham chiếu">
         <p><MessageText content={contextMessage.content} mentions={contextMessage.mentions} /></p>
@@ -435,7 +474,7 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
       {connectionStatus !== "connected" && <p role="status">{connectionStatus === "connecting" ? "Đang kết nối lại…" : "Mất kết nối. Ứng dụng sẽ tự thử lại."}</p>}
       {actionError && <p role="alert">{actionError}</p>}
       <div className="chat-window__messages" ref={scrollContainerRef} onScroll={() => { cancelLongPress(); setActiveActionId(null); setOpenMessageId(null); }}>
-        {(hasCachedOlder || hasMore) && (
+        {!history && (hasCachedOlder || hasMore) && (
           <div className="chat-window__load-older">
             <button 
               onClick={() => {
@@ -451,6 +490,7 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
         )}
         {visibleMessages.map((m, index) => {
           const isMine = m.senderId === user?.id;
+          const customSticker = m.expression?.provider === "custom" ? m.expression : undefined;
           const actionable = m.type !== "CallLog" && m.status !== "Deleted" && m.status !== "Sending" && m.status !== "Failed" && m.status !== "Hidden" && m.status !== "Unavailable";
           // console.log("Rendering message", m.id, "isMine:", isMine, "content:", m.content, "userId:", m.senderId, "currentUserId:", user?.id);
           return (
@@ -470,11 +510,12 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
               {m.replyPreview && m.status !== "Deleted" && <button className="reply-preview" disabled={!m.replyPreview.isAvailable} onClick={() => {
                 if (m.replyPreview?.isAvailable) void openReference({ ...m, id: m.replyPreview.id, sequence: m.replyPreview.sequence ?? 0 });
               }}>{m.replyPreview.isAvailable ? `${m.replyPreview.senderName ?? "Người dùng"}: ${m.replyPreview.contentSnippet ?? ""}` : "Tin nhắn gốc không khả dụng"}</button>}
-              {m.status !== "Deleted" && m.attachments?.map(a => <PrivateAttachment key={a.id} messageId={m.id} attachment={a} />)}
+              {m.status !== "Deleted" && m.attachments?.map(a => <PrivateAttachment key={a.id} messageId={m.id} attachment={a} stickerName={customSticker?.name} />)}
               {(m.status === "Sending" || m.status === "Failed") && m.assetId && !m.attachments?.length &&
                 <small className="message-bubble__pending-media">{m.pendingAttachmentName ? `📎 ${m.pendingAttachmentName}` : "Ảnh"}</small>}
               {m.status === "Deleted" ? <p className="message-bubble__deleted">Tin nhắn đã được thu hồi</p> : <>
-                {m.expression ? <ExpressionBoundary><Suspense fallback={<span role="status">Đang tải biểu cảm…</span>}><ExpressionMessage media={m.expression} /></Suspense></ExpressionBoundary>
+                {customSticker ? !m.attachments?.length && <small>{m.status === "Sending" || m.status === "Failed" ? customSticker.name : "Sticker không khả dụng."}</small>
+                  : m.expression ? <ExpressionBoundary><Suspense fallback={<span role="status">Đang tải biểu cảm…</span>}><ExpressionMessage media={m.expression} /></Suspense></ExpressionBoundary>
                   : getGiphyMediaUrl(m.content ?? "") ? <ExpressionBoundary><Suspense fallback={<span>Đang tải GIF…</span>}><ExpressionMessage url={getGiphyMediaUrl(m.content)!} /></Suspense></ExpressionBoundary>
                   : m.type === "CallLog" ? <CallLogBubble content={m.content} isCaller={isMine} conversationId={conversation.id} disabled={isBlocked || callBusy || connectionStatus !== "connected"} /> : m.content && <p><MessageText content={m.content} mentions={m.mentions} /></p>}
                 {(m.type === "File" || m.type === "Audio") && !m.attachments?.length && <small>Media không khả dụng.</small>}
@@ -505,11 +546,11 @@ export function ChatWindow({ conversation, messages, onSendMessage, onDeleteMess
           </div>
         );
         })}
-        {isTyping && <div className="message-bubble-row"><div className="message-bubble"><p>Đang nhập...</p></div></div>}
+        {!history && isTyping && <div className="message-bubble-row"><div className="message-bubble"><p>Đang nhập...</p></div></div>}
         <div ref={bottomSentinelRef} style={{ height: 1 }} />
       </div>
 
-      {hasNewMessageBelow && (
+      {!history && hasNewMessageBelow && (
         <button
           type="button"
           className="chat-window__new-message-badge"

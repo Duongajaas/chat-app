@@ -48,14 +48,21 @@ public class MessageService(AppDbContext db, IBlockService blocks, ExpressionCat
         if (request.Mentions?.Length > 20) throw AppException.BadRequest("Tối đa 20 vị trí mention.");
         var requestHash = MessageReconciliation.Hash(conversationId, request, sourceId);
         ExpressionMedia? expression = null;
+        Guid? customStickerId = null;
         if (request.Expression != null)
         {
             if (sourceId != null || !string.IsNullOrEmpty(request.Content) || request.AssetId != null ||
                 request.MediaUrl != null || request.VoiceDuration != null || request.WaveformPoints != null || (request.Mentions?.Length ?? 0) != 0)
                 throw AppException.BadRequest("Sticker/GIF phải là một tin nhắn riêng.");
-            expression = (expressions ?? new ExpressionCatalog(new ExpressionOptions())).Normalize(request.Expression);
+            if (request.Expression.Kind == "sticker" && request.Expression.PackId == ExpressionCatalog.CustomPackId)
+            {
+                if (!Guid.TryParseExact(request.Expression.Id, "D", out var stickerId) || stickerId == Guid.Empty)
+                    throw AppException.BadRequest("Mã sticker không hợp lệ.");
+                customStickerId = stickerId;
+            }
+            else expression = (expressions ?? new ExpressionCatalog(new ExpressionOptions())).Normalize(request.Expression);
         }
-        var assetId = sourceId == null ? MediaValidation.AssetId(request.AssetId, request.MediaUrl) : null;
+        var assetId = sourceId == null ? customStickerId ?? MediaValidation.AssetId(request.AssetId, request.MediaUrl) : null;
         if (sourceId == null)
         {
             if (request.Content?.Length > 4000) throw AppException.BadRequest("Tin nhắn tối đa 4000 ký tự.");
@@ -110,6 +117,11 @@ public class MessageService(AppDbContext db, IBlockService blocks, ExpressionCat
                 ?? throw AppException.BadRequest("Media không thuộc tài khoản hoặc chưa upload xong.");
             if (request.VoiceDuration != null && !asset.ContentType.StartsWith("audio/", StringComparison.Ordinal))
                 throw AppException.BadRequest("Tin nhắn thoại cần file âm thanh.");
+            if (customStickerId != null)
+            {
+                if (asset.StickerName == null) throw AppException.BadRequest("Ảnh chưa được lưu làm sticker.");
+                expression = ExpressionCatalog.CustomSticker(asset);
+            }
         }
         if (request.ReplyToMessageId is Guid replyId &&
             !await new MessageReader(db).Visible(userId, conversationId).AnyAsync(m => m.Id == replyId && m.DeletedAt == null, ct))
@@ -132,7 +144,8 @@ public class MessageService(AppDbContext db, IBlockService blocks, ExpressionCat
         {
             var attachments = await db.MessageAttachments.AsNoTracking().Where(a => a.MessageId == source.Id &&
                 db.PrivateMediaAssets.Any(asset => asset.StorageKey == a.StorageKey && asset.Uploaded)).ToListAsync(ct);
-            if (source.Type is MessageType.File or MessageType.Audio && attachments.Count == 0)
+            if (attachments.Count == 0 && (source.Type is MessageType.File or MessageType.Audio ||
+                source.Type == MessageType.Sticker && ExpressionCatalog.Read(source.ExpressionJson)?.Provider == ExpressionCatalog.CustomPackId))
                 throw AppException.BadRequest("Media cũ chưa được chuyển sang kho riêng tư, không thể chuyển tiếp.");
             db.MessageAttachments.AddRange(attachments.Select(a => new MessageAttachment { MessageId = message.Id,
                 StorageKey = a.StorageKey, FileName = a.FileName, FileType = a.FileType, FileSize = a.FileSize,

@@ -38,7 +38,7 @@ export default function AddFriendPage() {
           <p className="friend-link-card__loading">Đang tải hồ sơ...</p>
         ) : (
           <>
-            <Avatar name={profile.fullName} size={72} />
+            <Avatar src={profile.avatarUrl} name={profile.fullName} size={72} />
             <h1>{profile.fullName}</h1>
             <p className="friend-link-card__username">@{profile.username}</p>
             {profile.relationshipStatus === "Friends" && <p className="friend-link-status">Hai bạn đã là bạn bè</p>}

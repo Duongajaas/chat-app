@@ -75,6 +75,7 @@ export function ConversationList({ conversations, activeId, onSelect, onAcceptRe
     type: "Direct",
     peerUserId: request.senderId,
     avatarColor: getAvatarColor(request.senderId),
+    avatarUrl: request.avatarUrl,
     lastMessage: `@${request.username} muốn kết bạn với bạn`,
     lastMessageAt: new Date(request.createdAt).toLocaleDateString("vi-VN"),
     unreadCount: 0,

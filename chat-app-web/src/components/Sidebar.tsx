@@ -37,13 +37,13 @@ export function Sidebar() {
 
         <div style={{ position: "relative" }}>
           <button className="sidebar-avatar-btn" onClick={() => setMenuOpen((v) => !v)}>
-            <Avatar name={user?.fullName || user?.username || "?"} size={38} />
+            <Avatar src={user?.avatarUrl} name={user?.fullName || user?.username || "?"} size={38} />
           </button>
 
           {menuOpen && (
             <div className="user-menu">
               <div className="user-menu__header">
-                <Avatar name={user?.fullName || user?.username || "?"} size={40} />
+                <Avatar src={user?.avatarUrl} name={user?.fullName || user?.username || "?"} size={40} />
                 <div>
                   <div className="user-menu__name">{user?.fullName || user?.username}</div>
                   <div className="user-menu__username">@{user?.username}</div>

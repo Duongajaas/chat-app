@@ -82,7 +82,7 @@ export default function BlockedUsersPage() {
           <div className="device-list">
             {blockedUsers.map((blockedUser) => (
               <div key={blockedUser.id} className="device-item">
-                <Avatar name={blockedUser.fullName} size={40} />
+                <Avatar src={blockedUser.avatarUrl} name={blockedUser.fullName} size={40} />
                 <div className="device-item__body">
                   <div className="device-item__name">{blockedUser.fullName}</div>
                   <div className="device-item__meta">@{blockedUser.username} · Đã chặn {formatBlockedAt(blockedUser.blockedAt)}</div>

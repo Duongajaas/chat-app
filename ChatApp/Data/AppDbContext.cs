@@ -13,6 +13,7 @@ public class AppDbContext : DbContext
     public DbSet<GroupOperation> GroupOperations => Set<GroupOperation>();
     public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<UserAvatar> UserAvatars => Set<UserAvatar>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<UserDevice> UserDevices => Set<UserDevice>();
@@ -57,6 +58,7 @@ public class AppDbContext : DbContext
             e.Property(a => a.StorageKey).HasMaxLength(100);
             e.Property(a => a.FileName).HasMaxLength(200);
             e.Property(a => a.ContentType).HasMaxLength(100);
+            e.Property(a => a.StickerName).HasMaxLength(80);
         });
         modelBuilder.Entity<BlockCooldown>(e => {
             e.HasKey(x => new { x.ActorId, x.TargetId });
@@ -95,6 +97,13 @@ public class AppDbContext : DbContext
                 .HasPrincipalKey(x => new { x.ConversationId, x.UserId }).OnDelete(DeleteBehavior.Cascade);
         });
         // ---------- Users & Auth ----------
+        modelBuilder.Entity<UserAvatar>(e =>
+        {
+            e.ToTable("user_avatars", table => table.HasCheckConstraint("ck_user_avatar_size", "octet_length(content) BETWEEN 1 AND 5242880"));
+            e.HasKey(a => a.UserId);
+            e.Property(a => a.ContentType).HasMaxLength(50);
+            e.HasOne<User>().WithOne().HasForeignKey<UserAvatar>(a => a.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<User>(e =>
         {
             e.ToTable("users");

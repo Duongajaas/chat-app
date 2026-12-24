@@ -57,6 +57,9 @@ public record MessageListResponse(
     long PeerReadSequence = 0
 );
 
+public record MessageSearchResult(Guid Id, Guid? SenderId, string? SenderName, long Sequence, string Content, DateTime CreatedAt);
+public record MessageSearchPage(List<MessageSearchResult> Items, long? NextCursor);
+
 public record CreateConversationRequest(
     [EnumDataType(typeof(ConversationType))] ConversationType Type,
     [Required, StringLength(100)] string? Name,

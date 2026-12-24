@@ -5,7 +5,7 @@ import { fileBadge, formatBytes, isImageType } from "../utils/attachments";
 
 type Attachment = NonNullable<ChatMessage["attachments"]>[number];
 
-export function PrivateAttachment({ messageId, attachment }: { messageId: string; attachment: Attachment }) {
+export function PrivateAttachment({ messageId, attachment, stickerName }: { messageId: string; attachment: Attachment; stickerName?: string }) {
   const [url, setUrl] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -85,14 +85,17 @@ export function PrivateAttachment({ messageId, attachment }: { messageId: string
       {error && <small role="alert">{error}</small>}
     </div>;
   }
-  return <div ref={container} className="private-attachment" onClick={event => event.stopPropagation()}>
+  return <div ref={container} className={stickerName ? "private-attachment message-sticker" : "private-attachment"} onClick={event => event.stopPropagation()}>
     {!url && (image && !error
-      ? <div className="private-attachment__image-placeholder" role="status">{busy ? "Đang tải ảnh…" : "Ảnh"}</div>
+      ? <div className={stickerName ? undefined : "private-attachment__image-placeholder"} role="status">
+          {stickerName ? "Đang tải sticker…" : busy ? "Đang tải ảnh…" : "Ảnh"}
+        </div>
       : <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void load()}>
           {busy ? "Đang tải…" : image ? `Tải lại ${name}` : `Mở ${name}`}
         </button>)}
     {url && (image
-      ? <a href={url} target="_blank" rel="noopener noreferrer" className="private-attachment__image-link" title="Mở ảnh gốc">
+      ? stickerName ? <img src={url} alt={stickerName} className="private-attachment__sticker" />
+        : <a href={url} target="_blank" rel="noopener noreferrer" className="private-attachment__image-link" title="Mở ảnh gốc">
           <img src={url} alt={attachment.fileName || "Ảnh đã gửi"} className="private-attachment__image" />
         </a>
       : <audio controls preload="metadata" src={url} aria-label={attachment.fileName || "Tin nhắn thoại"} />)}

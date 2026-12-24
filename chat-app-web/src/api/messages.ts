@@ -1,7 +1,11 @@
 import { apiClient } from "./client";
-import type { ChatMessage, MessageListResponse, PinnedMessage } from "../types";
+import type { ChatMessage, MessageListResponse, MessageSearchPage, PinnedMessage } from "../types";
 
 export const messagesApi = {
+  search: (id: string, q: string, before: number | null, signal: AbortSignal) =>
+    apiClient.get<MessageSearchPage>("/conversations/" + id + "/messages/search", { params: { q, before }, signal }).then(r => r.data),
+  around: (id: string, messageId: string, signal: AbortSignal) =>
+    apiClient.get<ChatMessage[]>("/conversations/" + id + "/messages/" + messageId + "/around", { signal }).then(r => r.data),
   reconcile: (id: string, items: import("../realtime/sendQueue").QueuePayload[]) =>
     apiClient.post<Array<{ clientMessageId: string; state: string; messageId?: string | null; message?: ChatMessage }>>(
       `/conversations/${id}/messages/reconcile`, { items }).then(r => r.data),

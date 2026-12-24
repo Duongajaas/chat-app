@@ -123,11 +123,22 @@ export interface MessageListResponse {
   peerReadSequence?: number;
 }
 
+export interface MessageSearchResult {
+  id: string;
+  senderId: string | null;
+  senderName: string | null;
+  sequence: number;
+  content: string;
+  createdAt: string;
+}
+
+export interface MessageSearchPage { items: MessageSearchResult[]; nextCursor: number | null; }
+
 export interface ConversationPage { items: Conversation[]; nextCursor: string | null; }
 
 export interface ExpressionInput { kind: "sticker" | "gif"; id: string; packId?: string | null; }
 export interface ExpressionMedia extends ExpressionInput {
-  provider: "local" | "giphy";
+  provider: "local" | "giphy" | "custom";
   name: string;
   url?: string | null;
   thumbnailUrl?: string | null;

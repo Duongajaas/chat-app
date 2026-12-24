@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ChatApp.Common;
 using ChatApp.DTOs;
+using ChatApp.Models;
 
 namespace ChatApp.Media;
 
@@ -24,7 +25,11 @@ public sealed class ExpressionOptions
 
 public sealed class ExpressionCatalog(ExpressionOptions options)
 {
+    public const string CustomPackId = "custom";
     public StickerPack[] Packs => options.StickerPacks;
+
+    public static ExpressionMedia CustomSticker(PrivateMediaAsset asset) =>
+        new("sticker", CustomPackId, asset.Id.ToString(), asset.StickerName ?? "Sticker", PackId: CustomPackId, FileType: asset.ContentType);
 
     public static bool IsValid(ExpressionOptions options)
     {
@@ -34,7 +39,7 @@ public sealed class ExpressionCatalog(ExpressionOptions options)
             "\\A/stickers/[a-z0-9-]+\\.(svg|webp|png|gif)\\z", RegexOptions.CultureInvariant);
         return options.StickerPacks.Select(pack => pack.Id).Distinct().Count() == options.StickerPacks.Length &&
             stickers.Select(sticker => sticker.Id).Distinct().Count() == stickers.Length &&
-            options.StickerPacks.All(pack => !string.IsNullOrWhiteSpace(pack.Id) && !string.IsNullOrWhiteSpace(pack.Name) &&
+            options.StickerPacks.All(pack => !string.IsNullOrWhiteSpace(pack.Id) && pack.Id != CustomPackId && !string.IsNullOrWhiteSpace(pack.Name) &&
                 pack.Stickers is { Length: > 0 } && pack.Stickers.All(sticker => sticker.Kind == "sticker" && sticker.Provider == "local" &&
                     sticker.PackId == pack.Id && !string.IsNullOrWhiteSpace(sticker.Id) && !string.IsNullOrWhiteSpace(sticker.Name) &&
                     sticker.Width is > 0 and <= 2048 && sticker.Height is > 0 and <= 2048 && Asset(sticker.Url) &&

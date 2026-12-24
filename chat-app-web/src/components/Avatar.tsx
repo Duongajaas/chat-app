@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { BASE_URL } from "../api/client";
+import { resolveAvatarUrl } from "../utils/avatars";
 interface AvatarProps {
   src?: string | null;
   name: string;
@@ -19,7 +21,7 @@ export function Avatar({ name, color = "#33d6a6", size = 40, isOnline, src }: Av
   return (
     <div className="avatar-wrap" style={{ width: size, height: size }}>
       <div className="avatar-circle" style={{ width: size, height: size, background: color, fontSize: size * 0.38 }}>
-        {src && !failed ? <img src={src} alt={name} onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} /> : getInitials(name)}
+        {src && !failed ? <img src={resolveAvatarUrl(src, BASE_URL)} alt={name} onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} /> : getInitials(name)}
       </div>
       {isOnline && <span className="avatar-online-dot" />}
     </div>

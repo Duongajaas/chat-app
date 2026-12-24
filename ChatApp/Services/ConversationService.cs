@@ -82,7 +82,8 @@ public class ConversationService(AppDbContext db) : IConversationService
         var peers = await db.DirectConversations.Where(d => ids.Contains(d.ConversationId))
             .Select(d => new { d.ConversationId, PeerId = d.UserLowId == userId ? d.UserHighId : d.UserLowId }).ToListAsync();
         var peerIds = peers.Select(p => p.PeerId).ToArray();
-        var names = await db.Users.Where(u => peerIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
+        var profiles = await db.Users.Where(u => peerIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.FullName, u.AvatarUrl }).ToDictionaryAsync(u => u.Id);
         var blocked = await db.Blocks.Where(b => (b.BlockerId == userId && peerIds.Contains(b.BlockedId)) ||
             (b.BlockedId == userId && peerIds.Contains(b.BlockerId)))
             .Select(b => b.BlockerId == userId ? b.BlockedId : b.BlockerId).ToListAsync();
@@ -99,9 +100,10 @@ public class ConversationService(AppDbContext db) : IConversationService
         {
             var member = members[c.Id];
             var peer = peers.FirstOrDefault(p => p.ConversationId == c.Id)?.PeerId;
+            var peerProfile = peer.HasValue ? profiles.GetValueOrDefault(peer.Value) : null;
             var last = previews.GetValueOrDefault(c.Id);
             var active = member.LeftAt == null && c.ClosedAt == null;
-            return new ConversationSummaryResponse(c.Id, peer.HasValue ? names.GetValueOrDefault(peer.Value) : c.Name,
+            return new ConversationSummaryResponse(c.Id, peer.HasValue ? peerProfile?.FullName : c.Name,
                 c.Type, member.UnreadCount, c.CreatedAt, c.UpdatedAt, last?.Id, last?.CreatedAt,
                 peer.HasValue && blocked.Contains(peer.Value), peer,
                 last == null ? null : last.DeletedAt != null ? "Tin nhắn đã được thu hồi" :
@@ -110,7 +112,7 @@ public class ConversationService(AppDbContext db) : IConversationService
                     last.VoiceDuration != null ? "Tin nhắn thoại" : last.MediaUrl != null ? "Media" : null,
                 active && member.Role is MemberRole.Admin or MemberRole.Owner, member.HiddenAt != null, member.LeftAt != null,
                 active ? member.Role : null, active && c.Type == ConversationType.Group ? GroupPermissionMatrix.Permissions(member.Role) : [],
-                active ? counts.GetValueOrDefault(c.Id) : 0, c.Version, c.ClosedAt, c.AvatarUrl);
+                active ? counts.GetValueOrDefault(c.Id) : 0, c.Version, c.ClosedAt, peer.HasValue ? peerProfile?.AvatarUrl : c.AvatarUrl);
         }).ToList();
     }
 

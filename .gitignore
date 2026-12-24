@@ -7,3 +7,6 @@ chat-app-web/coverage/
 chat-app-web/test-results/
 tls/
 design/
+.local/
+node_modules/
+*.log

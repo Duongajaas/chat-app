@@ -7,3 +7,5 @@ appsettings.Development.json
 .vscode/
 # EF migration source files must accompany the model snapshot in a clone.
 Data/CallMigrations/
+node_modules/
+*.log

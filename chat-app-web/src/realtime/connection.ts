@@ -1,6 +1,6 @@
 import * as signalR from "@microsoft/signalr";
 import axios from "axios";
-import { getSessionVersion, getValidAccessToken } from "../api/client";
+import { BASE_URL, getSessionVersion, getValidAccessToken } from "../api/client";
 import { messagesApi } from "../api/messages";
 import { conversationsApi } from "../api/conversations";
 import { useChatStore } from "../store/chatStore";
@@ -8,6 +8,7 @@ import { usePresenceStore } from "../store/presenceStore";
 import { normalizeConversation } from "../utils/conversationUtils";
 import type { ChatMessage } from "../types";
 import { startReconciliation } from "./reconciliation";
+import { resolveHubUrl } from "../utils/hubUrl";
 
 let connection: signalR.HubConnection | null = null;
 let starting: Promise<void> | null = null;
@@ -103,6 +104,8 @@ export async function refreshConversationList() {
 }
 
 async function recover(c: signalR.HubConnection) {
+  await c.invoke("RefreshPresence");
+  if (connection !== c) return;
   await refreshConversationList();
   for (const id of subscriptions) {
     if (connection !== c) return;
@@ -118,6 +121,7 @@ async function recover(c: signalR.HubConnection) {
 function scheduleRetry(c: signalR.HubConnection) {
   if (connection !== c || retryTimer) return;
   useChatStore.getState().setConnectionStatus("disconnected");
+  usePresenceStore.getState().setOnlineUserIds([]);
   retryTimer = setTimeout(() => {
     retryTimer = undefined;
     if (connection === c) void ensureStarted(c).catch(() => scheduleRetry(c));
@@ -125,15 +129,20 @@ function scheduleRetry(c: signalR.HubConnection) {
 }
 
 function ensureStarted(c: signalR.HubConnection): Promise<void> {
-  if (c.state === signalR.HubConnectionState.Connected) return Promise.resolve();
+  if (c.state === signalR.HubConnectionState.Connected) {
+    if (connection === c) useChatStore.getState().setConnectionStatus("connected");
+    return Promise.resolve();
+  }
   if (starting) return starting;
   if (c.state !== signalR.HubConnectionState.Disconnected) return Promise.reject(new Error("Đang kết nối lại"));
   useChatStore.getState().setConnectionStatus("connecting");
   const promise = c.start().then(async () => {
     if (connection !== c) { await c.stop(); return; }
     attempt = 0;
+    clearTimeout(retryTimer); retryTimer = undefined;
     useChatStore.getState().setConnectionStatus("connected");
-    await recover(c);
+    // A failed history refresh does not mean that the SignalR transport disconnected.
+    await recover(c).catch(() => undefined);
   }).finally(() => { if (starting === promise) starting = null; });
   starting = promise;
   return promise;
@@ -144,7 +153,7 @@ export function startChatHub(nextUserId: string) {
   void stopChatHub();
   userId = nextUserId;
   const version = getSessionVersion();
-  const c = new signalR.HubConnectionBuilder().withUrl(import.meta.env.VITE_SIGNALR_HUB_URL || "/hubs/chat", {
+  const c = new signalR.HubConnectionBuilder().withUrl(resolveHubUrl(BASE_URL, import.meta.env.VITE_SIGNALR_HUB_URL), {
     accessTokenFactory: async () => {
       try { return await getValidAccessToken(); }
       catch (error) {
@@ -157,6 +166,7 @@ export function startChatHub(nextUserId: string) {
   connection = c;
   stopReconciliation = startReconciliation(async () => {
     if (connection !== c || version !== getSessionVersion() || c.state !== signalR.HubConnectionState.Connected) return;
+    await c.invoke("RefreshPresence");
     await refreshConversationList();
     // Poll only the active conversation instead of every cached conversation.
     const active = useChatStore.getState().activeConversationId;
@@ -165,7 +175,6 @@ export function startChatHub(nextUserId: string) {
       if (connection !== c || version !== getSessionVersion()) return;
       refreshConversation(active);
     }
-    await c.invoke("RefreshPresence");
   });
   const current = () => connection === c && version === getSessionVersion();
   c.on("CallStateChanged", () => { if (current()) window.dispatchEvent(new Event("call:changed")); });
@@ -222,11 +231,15 @@ export function startChatHub(nextUserId: string) {
     refreshConversation(p.conversationId);
     void syncConversation(p.conversationId).catch(() => undefined);
   });
-  c.onreconnecting(() => { if (current()) useChatStore.getState().setConnectionStatus("connecting"); });
+  c.onreconnecting(() => {
+    if (!current()) return;
+    useChatStore.getState().setConnectionStatus("connecting");
+    usePresenceStore.getState().setOnlineUserIds([]);
+  });
   c.onreconnected(async () => {
     if (!current()) return;
     useChatStore.getState().setConnectionStatus("connected");
-    await recover(c);
+    await recover(c).catch(() => undefined);
     if (current()) window.dispatchEvent(new Event("chat:reconnected"));
   });
   c.onclose(() => { if (current()) scheduleRetry(c); });
@@ -243,6 +256,8 @@ export async function stopChatHub() {
   clearTimeout(retryTimer); retryTimer = undefined;
   summaryTimers.forEach(clearTimeout); summaryTimers.clear(); summaryRequests.clear();
   subscriptions.clear();
+  useChatStore.getState().setConnectionStatus("disconnected");
+  usePresenceStore.getState().setOnlineUserIds([]);
   if (old) await old.stop().catch(() => undefined);
 }
 

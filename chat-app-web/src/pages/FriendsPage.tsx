@@ -96,7 +96,7 @@ export default function FriendsPage() {
             const isOnline = onlineUserIds.has(friend.id);
             return (
               <article className="friend-item" key={friend.id}>
-                <Avatar name={friend.fullName} color={getAvatarColor(friend.id)} isOnline={isOnline} size={48} />
+                <Avatar src={friend.avatarUrl} name={friend.fullName} color={getAvatarColor(friend.id)} isOnline={isOnline} size={48} />
                 <div className="friend-item__body">
                   <strong>{friend.fullName}</strong>
                   <span>@{friend.username} · {isOnline ? "Đang hoạt động" : "Ngoại tuyến"}</span>

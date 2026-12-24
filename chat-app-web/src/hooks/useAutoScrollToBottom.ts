@@ -8,6 +8,7 @@ interface Options {
   scrollContainerRef: RefObject<HTMLDivElement>;
   isNearBottomRef: MutableRefObject<boolean>;
   onNewMessageWhileScrolledUp: () => void;
+  paused?: boolean;
 }
 
 export function useAutoScrollToBottom({
@@ -17,6 +18,7 @@ export function useAutoScrollToBottom({
   scrollContainerRef,
   isNearBottomRef,
   onNewMessageWhileScrolledUp,
+  paused = false,
 }: Options) {
   const previousConversationIdRef = useRef<string | null>(null);
   const previousLastMessageIdRef = useRef<string | null>(null);
@@ -47,19 +49,20 @@ export function useAutoScrollToBottom({
 
     if (previousLastMessageId === null) {
       previousLastMessageIdRef.current = newLastMessage.id;
-      requestAnimationFrame(() => scrollToBottom("auto"));
+      if (!paused) requestAnimationFrame(() => scrollToBottom("auto"));
       return;
     }
 
     if (newLastMessage.id === previousLastMessageId) return;
     previousLastMessageIdRef.current = newLastMessage.id;
+    if (paused) return;
 
     if (newLastMessage.senderId === currentUserId || isNearBottomRef.current) {
       requestAnimationFrame(() => scrollToBottom("smooth"));
     } else {
       onNewMessageWhileScrolledUp();
     }
-  }, [conversationId, messages, currentUserId, scrollContainerRef, isNearBottomRef, onNewMessageWhileScrolledUp]);
+  }, [conversationId, messages, currentUserId, scrollContainerRef, isNearBottomRef, onNewMessageWhileScrolledUp, paused]);
 
   return { scrollToBottom };
 }

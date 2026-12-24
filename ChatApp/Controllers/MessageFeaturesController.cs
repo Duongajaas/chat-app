@@ -20,6 +20,20 @@ public class MessageFeaturesController(AppDbContext db) : ControllerBase
     [HttpPost("messages/batch"), EnableRateLimiting(RateLimitPolicies.GetMessages)]
     public async Task<IActionResult> Batch(Guid id, MessageBatchRequest request) =>
         Ok(await new MessageReader(db).ReadAsync(UserId, id, request.Ids, HttpContext.RequestAborted));
+    [HttpGet("messages/search"), EnableRateLimiting(RateLimitPolicies.GetMessages)]
+    public async Task<ActionResult<MessageSearchPage>> Search(Guid id, string? q, long? before, CancellationToken ct)
+    {
+        var page = await new MessageReader(db).SearchAsync(UserId, id, q, before, ct);
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(page);
+    }
+    [HttpGet("messages/{messageId:guid}/around"), EnableRateLimiting(RateLimitPolicies.GetMessages)]
+    public async Task<ActionResult<List<MessageResponse>>> Around(Guid id, Guid messageId, CancellationToken ct)
+    {
+        var rows = await new MessageReader(db).AroundAsync(UserId, id, messageId, ct);
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(rows);
+    }
     [HttpGet("pins"), EnableRateLimiting(RateLimitPolicies.GetMessages)]
     public async Task<IActionResult> Pins(Guid id) => Ok(await new PinService(db).ListAsync(UserId, id));
     [HttpPut("pins/{messageId:guid}"), EnableRateLimiting("group-write")]

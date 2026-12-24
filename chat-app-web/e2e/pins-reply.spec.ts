@@ -52,6 +52,72 @@ async function reply(page: Page, id: string) {
   await bubble.getByRole("button", { name: "Trả lời", exact: true }).click();
 }
 
+test("search opens an older result in its original context and returns to latest chat", async ({ page }) => {
+  await setup(page);
+  const old = { id: "old-result", conversationId: "group", senderId: "an", senderName: "Nguyễn An",
+    content: "Deadline đồ án", sequence: 0, createdAt: "2026-09-01T10:00:00Z", status: "Sent" };
+  await page.route("**/api/conversations/group/messages/search?*", route => {
+    expect(new URL(route.request().url()).searchParams.get("q")).toBe("Deadline");
+    return route.fulfill({ json: { items: [old], nextCursor: null } });
+  });
+  await page.route("**/api/conversations/group/messages/old-result/around", route => route.fulfill({
+    json: [old, { ...old, id: "neighbor", content: "Tin liền sau", sequence: 1 }],
+  }));
+  await page.getByRole("button", { name: "Tìm tin nhắn", exact: true }).click();
+  const keyword = page.getByRole("searchbox", { name: "Từ khóa tin nhắn" });
+  await keyword.fill("Deadline");
+  await keyword.press("Enter");
+  await page.getByRole("button", { name: /Nguyễn An.*Deadline đồ án/ }).click();
+  await expect(page.locator("#message-old-result")).toHaveClass(/message-reference-highlight/);
+  await expect(page.locator("#message-neighbor")).toContainText("Tin liền sau");
+  await page.getByRole("button", { name: "Về tin nhắn mới nhất" }).click();
+  await expect(page.locator("#message-old-result")).toHaveCount(0);
+  await expect(page.locator("#message-m3")).toBeVisible();
+});
+
+test("creates, reopens and sends a personal sticker using private images", async ({ page }) => {
+  await setup(page);
+  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jCB8AAAAASUVORK5CYII=", "base64");
+  const sticker = { kind: "sticker", provider: "custom", id: "saved-sticker", name: "Mèo", packId: "custom", width: 240, height: 240 };
+  let created = false;
+  await page.route("**/api/expressions/custom-stickers", route => {
+    if (route.request().method() === "POST") {
+      expect(route.request().headers()["content-type"]).toContain("multipart/form-data");
+      created = true;
+      return route.fulfill({ json: sticker });
+    }
+    return route.fulfill({ json: created ? [sticker] : [] });
+  });
+  await page.route("**/api/expressions/custom-stickers/saved-sticker/image", route => route.fulfill({ contentType: "image/png", body: image }));
+  await page.route("**/api/conversations/group/messages", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const payload = route.request().postDataJSON();
+    expect(payload.expression).toEqual({ kind: "sticker", id: sticker.id, packId: "custom" });
+    return route.fulfill({ json: { id: "sent-sticker", clientMessageId: payload.clientMessageId,
+      conversationId: "group", senderId: "me", expression: sticker, type: "Sticker", content: "", status: "Sent",
+      sequence: 4, createdAt: "2026-10-01T10:00:00Z",
+      attachments: [{ id: "attachment", fileName: "Mèo.png", fileType: "image/png", fileSize: image.length }] } });
+  });
+  await page.route("**/api/messages/sent-sticker/attachments/attachment", route => route.fulfill({ contentType: "image/png", body: image }));
+  const trigger = page.getByRole("button", { name: "Mở bảng biểu cảm" });
+  async function openStickers() {
+    await trigger.click();
+    await page.getByRole("tab", { name: /Sticker/ }).click();
+  }
+  await openStickers();
+  await expect(page.getByRole("button", { name: "Tạo sticker từ ảnh" })).toBeVisible();
+  await page.getByLabel("Ảnh làm sticker").setInputFiles({ name: "Mèo.png", mimeType: "image/png", buffer: image });
+  await expect(page.getByText("Đã thêm sticker. Chọn sticker để gửi.")).toBeVisible();
+  await page.getByRole("button", { name: "Đóng bảng biểu cảm" }).click();
+  await openStickers();
+  await page.getByRole("button", { name: "Sticker của tôi" }).click();
+  await expect(page.getByRole("button", { name: "Gửi sticker Mèo" }).getByRole("img")).toBeVisible();
+  await page.getByRole("button", { name: "Gửi sticker Mèo" }).click();
+  const sent = page.locator("#message-sent-sticker").getByRole("img", { name: "Mèo" });
+  await expect(sent).toBeVisible();
+  await expect.poll(() => sent.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+});
+
 test("pin dropdown sorts newest first, jumps, keeps failed unpin and uses message ID", async ({ page }) => {
   const { removed } = await setup(page);
   await expect(page.locator(".pins-bar__summary")).toContainText("Thành viên cũ");

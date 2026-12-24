@@ -433,6 +433,29 @@ button {
 .chat-window__name { font-weight: 600; font-size: 15px; }
 .chat-window__status { font-size: 12px; color: var(--color-text-muted); margin-top: 1px; }
 .chat-window__actions { display: flex; gap: 6px; }
+.message-search, .message-search__history {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.message-search__form { display: flex; gap: 8px; align-items: center; }
+.message-search__form input {
+  flex: 1; min-width: 0; padding: 8px 10px;
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  background: var(--color-surface-alt); color: var(--color-text); font-size: 16px;
+}
+.message-search > small { display: block; padding-top: 6px; }
+.message-search__results { display: grid; gap: 4px; max-height: min(180px, 25dvh); overflow-y: auto; margin-top: 6px; }
+.message-search__result {
+  display: grid; gap: 3px; padding: 7px 10px; width: 100%; min-width: 0;
+  background: transparent; border: 0; border-radius: var(--radius-sm);
+  color: var(--color-text); text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.message-search__result:hover, .message-search__result:focus-visible { background: var(--color-surface-alt); }
+.message-search__result > span:first-child { display: flex; justify-content: space-between; gap: 8px; }
+.message-search__result time { color: var(--color-text-muted); font-size: 12px; flex-shrink: 0; }
+.message-search__results > .btn { justify-self: start; }
 .chat-window__action-menu { position: relative; }
 .chat-window__menu {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 4;
@@ -501,6 +524,11 @@ button {
 .profile-card__header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
 .profile-card__header h2 { margin: 0; font-family: var(--font-display); font-size: 20px; }
 .profile-card__username { margin: 2px 0 0; color: var(--color-text-muted); font-size: 13.5px; }
+.profile-avatar { flex-shrink: 0; }
+.profile-avatar__button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-accent); font: inherit; font-size: 12px; cursor: pointer; }
+.profile-avatar__button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.profile-avatar__button:disabled { cursor: wait; opacity: 0.65; }
+.profile-avatar__hint { margin: -8px 0 20px; font-size: 12px; color: var(--color-text-muted); line-height: 1.5; }
 
 .field textarea {
   width: 100%; background: #f4f7fb; border: 1px solid #d5deea;
@@ -615,6 +643,8 @@ button {
 .expression-filters button[aria-pressed="true"] { background: var(--color-surface-alt); border-color: var(--color-primary, #6558d9); }
 .sticker-picker { padding: 8px; }
 .sticker-picker > input { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-alt); color: inherit; }
+.sticker-picker__create { display: grid; justify-items: start; gap: 4px; padding: 8px 0 0; }
+.sticker-picker__create .btn { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 6px 10px; }
 .sticker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .sticker-tile { border-radius: 12px; background: var(--color-surface-alt); }
 .sticker-tile__send { width: 100%; border: 0; padding: 8px; background: transparent; }
@@ -625,6 +655,8 @@ button {
 .sticker-tile__tools [aria-pressed="true"] { color: #dc5079; }
 .sticker-preview { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px; border-top: 1px solid var(--color-border); }
 .sticker-preview img { width: 120px; height: 120px; object-fit: contain; }
+.custom-sticker-image { display: grid; place-items: center; height: 84px; overflow-wrap: anywhere; font-size: 12px; }
+.sticker-preview .custom-sticker-image { width: 120px; height: 120px; flex-shrink: 0; }
 .sticker-preview div { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .sticker-preview button { border: 1px solid var(--color-border); border-radius: 8px; padding: 7px; background: var(--color-surface-alt); }
 .expression-credit { display: block; padding: 8px 4px; font-size: 10px; color: var(--color-text-muted); }

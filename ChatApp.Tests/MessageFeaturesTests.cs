@@ -50,6 +50,50 @@ public class MessageFeaturesTests(PostgresFixture fixture) : IClassFixture<Postg
     }
 
     [Fact]
+    public async Task Search_and_message_context_respect_membership_hides_and_recalls()
+    {
+        var (users, group) = await Seed();
+        var owner = users[0].Id;
+        var readerId = users[1].Id;
+        var laterMember = users[2].Id;
+        var old = await Send(owner, group, @"Deadline %_\ trước khi vào nhóm");
+        await Add(owner, group, laterMember);
+        var literal = await Send(owner, group, @"Deadline %_\ có thể tìm");
+        var hidden = await Send(owner, group, "Deadline đã ẩn");
+        var recalled = await Send(owner, group, "Deadline đã thu hồi");
+        var neighbor = await Send(owner, group, "Tin nhắn liền sau");
+        await using var db = fixture.Open();
+        var service = new MessageService(db, new BlockService(db));
+        await service.DeleteForMeAsync(readerId, hidden.Id);
+        await service.DeleteMessageAsync(owner, recalled.Id);
+        var reader = new MessageReader(db);
+
+        var original = await reader.SearchAsync(readerId, group, "  DEADLINE  ", null, default);
+        Assert.Equal(new[] { literal.Id, old.Id }, original.Items.Select(m => m.Id));
+        var joined = await reader.SearchAsync(laterMember, group, @"%_\", null, default);
+        Assert.Equal(literal.Id, Assert.Single(joined.Items).Id);
+        Assert.Equal(403, (await Assert.ThrowsAsync<AppException>(() =>
+            reader.SearchAsync(users[3].Id, group, "deadline", null, default))).StatusCode);
+        Assert.Equal(404, (await Assert.ThrowsAsync<AppException>(() =>
+            reader.AroundAsync(laterMember, group, old.Id, default))).StatusCode);
+        Assert.Equal(404, (await Assert.ThrowsAsync<AppException>(() =>
+            reader.AroundAsync(readerId, group, hidden.Id, default))).StatusCode);
+        var context = await reader.AroundAsync(laterMember, group, literal.Id, default);
+        Assert.DoesNotContain(context, m => m.Id == old.Id);
+        Assert.Equal("Deleted", Assert.Single(context, m => m.Id == recalled.Id).Status);
+        Assert.Contains(context, m => m.Id == neighbor.Id);
+
+        for (int i = 0; i < 22; i++) await Send(owner, group, "Từ khóa phân trang");
+        var firstPage = await reader.SearchAsync(readerId, group, "phân trang", null, default);
+        Assert.Equal(20, firstPage.Items.Count);
+        var cursor = Assert.IsType<long>(firstPage.NextCursor);
+        var remaining = await reader.SearchAsync(readerId, group, "phân trang", cursor, default);
+        Assert.Equal(2, remaining.Items.Count);
+        Assert.Null(remaining.NextCursor);
+        Assert.All(remaining.Items, item => Assert.True(item.Sequence < cursor));
+    }
+
+    [Fact]
     public async Task Reply_preview_is_per_reader_and_recall_invalidates_it()
     {
         var (u, id) = await Seed();
