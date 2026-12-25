@@ -50,6 +50,25 @@ public class MessageFeaturesTests(PostgresFixture fixture) : IClassFixture<Postg
     }
 
     [Fact]
+    public async Task Search_and_send_use_the_same_configured_key_and_return_plaintext()
+    {
+        var (users, group) = await Seed();
+        await using var db = fixture.Open();
+        var encryption = new AesGcmMessageEncryptionService(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var service = new MessageService(db, new BlockService(db), encryption: encryption);
+        const string text = "Tin nhắn tìm kiếm";
+        var sent = await service.SendMessageAsync(users[0].Id, Guid.NewGuid(), group, new SendMessageRequest(text));
+        Assert.Equal(text, sent.Content);
+        var stored = await db.Messages.AsNoTracking().SingleAsync(m => m.Id == sent.Id);
+        Assert.NotEqual(text, stored.Content);
+        var page = await new MessageReader(db, encryption).SearchAsync(users[1].Id, group, "TÌM KIẾM", null, default);
+        var result = Assert.Single(page.Items);
+        Assert.Equal(sent.Id, result.Id);
+        Assert.Equal(text, result.Content);
+        Assert.Equal(users[0].FullName, result.SenderName);
+    }
+
+    [Fact]
     public async Task Search_and_message_context_respect_membership_hides_and_recalls()
     {
         var (users, group) = await Seed();

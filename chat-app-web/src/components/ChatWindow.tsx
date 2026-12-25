@@ -57,6 +57,7 @@ import {
   PinIcon,
   ArrowLeftIcon,
   CloseIcon,
+  SearchIcon,
   PlusCircleIcon,
   MicIcon,
   TrashIcon,
@@ -67,21 +68,6 @@ import type {
   ReportTargetType,
   ExpressionMedia,
 } from "../types";
-import {
-  PhoneIcon,
-  VideoIcon,
-  SendIcon,
-  PaperclipIcon,
-  SmileIcon,
-  MoreIcon,
-  ReplyIcon,
-  ForwardIcon,
-  PinIcon,
-  ArrowLeftIcon,
-  CloseIcon,
-  SearchIcon,
-} from "./icons";
-import type { Conversation, ChatMessage, ExpressionMedia } from "../types";
 import type { ExpressionTab } from "./ExpressionPicker";
 import { insertEmojiAtSelection } from "../utils/expressions";
 import { getGiphyMediaUrl } from "../utils/giphy";
@@ -1099,6 +1085,34 @@ export function ChatWindow({
           </div>
         </header>
 
+        {searchConversationId === conversation.id && (
+          <MessageSearch
+            key={conversation.id}
+            conversationId={conversation.id}
+            accountId={user?.id}
+            onClose={() => {
+              setSearchConversationId(null);
+              searchButton.current?.focus();
+            }}
+            onOpen={(targetId, rows) => {
+              setContextMessage(null);
+              setSearchHistory({ conversationId: conversation.id, targetId, messages: rows });
+            }}
+          />
+        )}
+        {history && (
+          <div className="message-search__history">
+            <button type="button" className="btn btn-secondary" onClick={returnToLatest}>
+              Về tin nhắn mới nhất
+            </button>
+          </div>
+        )}
+        {rateLimitSeconds !== null && rateLimitSeconds > 0 && (
+          <div role="alert">
+            Bạn đang thao tác quá nhanh. Vui lòng chờ {rateLimitSeconds}s trước khi tiếp tục.
+            <button type="button" aria-label="Đóng thông báo" onClick={() => setRateLimitSeconds(null)}>✕</button>
+          </div>
+        )}
         {forward && (
           <ForwardMessage
             message={forward}
@@ -1185,9 +1199,11 @@ export function ChatWindow({
           )}
           {visibleMessages.map((m, index) => {
             const isMine = m.senderId === user?.id;
+            const customSticker = m.expression?.provider === "custom" ? m.expression : undefined;
+            const unavailable = m.status === "Deleted" || m.status === "Expired";
             const actionable =
               m.type !== "CallLog" &&
-              m.status !== "Deleted" &&
+              !unavailable &&
               m.status !== "Sending" &&
               m.status !== "Failed" &&
               m.status !== "Hidden" &&
@@ -1253,12 +1269,12 @@ export function ChatWindow({
                     }
                   }}
                 >
-                  {m.isForwarded && m.status !== "Deleted" && (
+                  {m.isForwarded && !unavailable && (
                     <small className="message-bubble__forwarded-label">
                       Đã chuyển tiếp
                     </small>
                   )}
-                  {m.replyPreview && m.status !== "Deleted" && (
+                  {m.replyPreview && !unavailable && (
                     <button
                       className="reply-preview"
                       disabled={!m.replyPreview.isAvailable}
@@ -1276,12 +1292,13 @@ export function ChatWindow({
                         : "Tin nhắn gốc không khả dụng"}
                     </button>
                   )}
-                  {m.status !== "Deleted" &&
+                  {!unavailable &&
                     m.attachments?.map((a) => (
                       <PrivateAttachment
                         key={a.id}
                         messageId={m.id}
                         attachment={a}
+                        stickerName={customSticker?.name}
                         voice={{
                           duration: m.voiceDuration,
                           waveform: m.waveformPoints,
@@ -1309,7 +1326,15 @@ export function ChatWindow({
                     </p>
                   ) : (
                     <>
-                      {m.expression ? (
+                      {customSticker ? (
+                        !m.attachments?.length && (
+                          <small>
+                            {m.status === "Sending" || m.status === "Failed"
+                              ? customSticker.name
+                              : "Sticker không khả dụng."}
+                          </small>
+                        )
+                      ) : m.expression ? (
                         <ExpressionBoundary>
                           <Suspense
                             fallback={

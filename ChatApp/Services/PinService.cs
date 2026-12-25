@@ -7,11 +7,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ChatApp.Services;
 
-public class PinService(AppDbContext db)
+public class PinService(AppDbContext db, IMessageEncryptionService? encryption = null)
 {
     public async Task<List<PinnedMessageResponse>> ListAsync(Guid user, Guid id, CancellationToken ct = default)
     {
-        var reader = new MessageReader(db);
+        var reader = new MessageReader(db, encryption);
         await reader.EnsureMembershipAsync(user, id, ct);
         var pins = await db.PinnedMessages.AsNoTracking().Where(p => p.ConversationId == id).OrderBy(p => p.CreatedAt).Take(5).ToListAsync(ct);
         var messages = await reader.ReadAsync(user, id, pins.Select(p => p.MessageId).ToArray(), ct);
@@ -32,7 +32,7 @@ public class PinService(AppDbContext db)
             await db.DirectConversations.AnyAsync(d => d.ConversationId == id && db.Blocks.Any(b =>
                 b.BlockerId == d.UserLowId && b.BlockedId == d.UserHighId || b.BlockerId == d.UserHighId && b.BlockedId == d.UserLowId), ct))
             throw AppException.Forbidden("Không có quyền ghim tin.");
-        if (!await new MessageReader(db).Visible(user, id).AnyAsync(m => m.Id == messageId && (!pinned || m.DeletedAt == null), ct))
+        if (!await new MessageReader(db, encryption).Visible(user, id).AnyAsync(m => m.Id == messageId && (!pinned || m.DeletedAt == null), ct))
             throw AppException.NotFound("Tin nhắn không khả dụng.");
         var existing = await db.PinnedMessages.SingleOrDefaultAsync(p => p.ConversationId == id && p.MessageId == messageId, ct);
         if (pinned == (existing != null)) return;

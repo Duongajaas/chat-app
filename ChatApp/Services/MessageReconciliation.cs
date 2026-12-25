@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ChatApp.Services;
 
-public class MessageReconciliation(AppDbContext db)
+public class MessageReconciliation(AppDbContext db, IMessageEncryptionService? encryption = null)
 {
     public static string Hash(Guid conversationId, SendMessageRequest request, Guid? sourceId) =>
         request.Expression != null ? GroupService.Hash(JsonSerializer.Serialize(new { conversationId, request.Content,
@@ -38,7 +38,7 @@ public class MessageReconciliation(AppDbContext db)
         if (!await db.ConversationMembers.AnyAsync(m => m.ConversationId == conversation && m.UserId == user, ct)) allowed.Clear();
         var hidden = await db.MessageDeletions.Where(d => d.UserId == user && allowed.Contains(d.MessageId)).Select(d => d.MessageId).ToListAsync(ct);
         var readable = existing.Values.Where(m => m.ConversationId == conversation && allowed.Contains(m.Id) && !hidden.Contains(m.Id)).ToList();
-        var responses = (await new MessageReader(db).BuildAsync(user, conversation, readable, ct)).ToDictionary(m => m.Id);
+        var responses = (await new MessageReader(db, encryption).BuildAsync(user, conversation, readable, ct)).ToDictionary(m => m.Id);
         return items.Select(item => {
             if (!existing.TryGetValue(item.ClientMessageId, out var message)) return new MessageReceipt(item.ClientMessageId, "NotFound");
             var request = new SendMessageRequest(item.Content, item.ReplyToMessageId, item.Mentions,
@@ -60,7 +60,7 @@ public class MessageReconciliation(AppDbContext db)
         if (!allowed || hidden)
             return new(message.Id, message.ConversationId, user, 0, null, message.ClientMessageId, DateTime.UnixEpoch,
                 Status: hidden ? "Hidden" : "Unavailable");
-        return (await new MessageReader(db).ReadAsync(user, message.ConversationId, [message.Id], ct)).SingleOrDefault()
+        return (await new MessageReader(db, encryption).ReadAsync(user, message.ConversationId, [message.Id], ct)).SingleOrDefault()
             ?? new(message.Id, message.ConversationId, user, 0, null, message.ClientMessageId, DateTime.UnixEpoch, Status: "Unavailable");
     }
 }

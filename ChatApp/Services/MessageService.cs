@@ -89,7 +89,7 @@ public class MessageService(AppDbContext db, IBlockService blocks, ExpressionCat
         if (existing != null)
         {
             CheckRetry(existing, conversationId, requestHash, request.Content, sourceId);
-            return await new MessageReconciliation(db).ExistingResponseAsync(userId, existing, ct);
+            return await new MessageReconciliation(db, _encryption).ExistingResponseAsync(userId, existing, ct);
         }
         await ActiveMemberAsync(userId, conversationId, ct);
         var senderUser = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, ct);
@@ -176,7 +176,7 @@ public class MessageService(AppDbContext db, IBlockService blocks, ExpressionCat
             await tx.RollbackAsync(ct); db.ChangeTracker.Clear();
             var winner = await db.Messages.AsNoTracking().SingleAsync(m => m.SenderId == userId && m.ClientMessageId == clientMessageId, ct);
             CheckRetry(winner, conversationId, requestHash, request.Content, sourceId);
-            return await new MessageReconciliation(db).ExistingResponseAsync(userId, winner, ct);
+            return await new MessageReconciliation(db, _encryption).ExistingResponseAsync(userId, winner, ct);
         }
         await db.ConversationMembers.Where(m => m.ConversationId == conversationId && m.LeftAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.HiddenAt, (DateTime?)null)
@@ -199,7 +199,7 @@ public class MessageService(AppDbContext db, IBlockService blocks, ExpressionCat
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return await new MessageReconciliation(db).ExistingResponseAsync(userId, message, ct);
+        return await new MessageReconciliation(db, _encryption).ExistingResponseAsync(userId, message, ct);
     }
 
     private async Task AddMentionsAsync(Message message, MentionInput[] inputs, string plaintext, CancellationToken ct)

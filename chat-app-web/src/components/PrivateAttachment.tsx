@@ -10,10 +10,12 @@ export function PrivateAttachment({
   messageId,
   attachment,
   stickerName,
+  voice,
 }: {
   messageId: string;
   attachment: Attachment;
   stickerName?: string;
+  voice?: { duration?: number | null; waveform?: string | null };
 }) {
   const [url, setUrl] = useState<string>();
   const [busy, setBusy] = useState(false);

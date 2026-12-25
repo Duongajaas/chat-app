@@ -28,16 +28,27 @@ public class MessageReader(AppDbContext db, IMessageEncryptionService? encryptio
         await EnsureMembershipAsync(user, conversation, ct);
 
         const int pageSize = 20;
-        var pattern = "%" + query.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-        var matches = Visible(user, conversation).AsNoTracking().Where(m => m.DeletedAt == null &&
-            m.Type != MessageType.CallLog && m.Content != null && EF.Functions.ILike(m.Content, pattern, "\\"));
-        if (before.HasValue) matches = matches.Where(m => m.Sequence < before.Value);
-        var items = await matches.OrderByDescending(m => m.Sequence).Take(pageSize + 1)
-            .Select(m => new MessageSearchResult(m.Id, m.SenderId,
-                db.Users.Where(u => u.Id == m.SenderId).Select(u => u.FullName).FirstOrDefault(),
-                m.Sequence, m.Content!, m.CreatedAt)).ToListAsync(ct);
+        var visible = Visible(user, conversation).AsNoTracking().Where(m => m.DeletedAt == null &&
+            m.Type != MessageType.CallLog && m.Content != null && m.Content != "");
+        if (before.HasValue) visible = visible.Where(m => m.Sequence < before.Value);
+
+        // Search only authorized rows, streaming until the next page is known. Stored text may be encrypted.
+        var candidates = visible.OrderByDescending(m => m.Sequence)
+            .Select(m => new { m.Id, m.SenderId, m.Sequence, m.Content, m.CreatedAt }).AsAsyncEnumerable();
+        var items = new List<MessageSearchResult>(pageSize + 1);
+        await foreach (var row in candidates.WithCancellation(ct))
+        {
+            var content = _encryption.Decrypt(row.Content);
+            if (!content.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+            items.Add(new(row.Id, row.SenderId, null, row.Sequence, content, row.CreatedAt));
+            if (items.Count > pageSize) break;
+        }
         var hasMore = items.Count > pageSize;
         if (hasMore) items.RemoveAt(pageSize);
+        var senderIds = items.Where(m => m.SenderId.HasValue).Select(m => m.SenderId!.Value).Distinct().ToArray();
+        var names = await db.Users.Where(u => senderIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        for (var i = 0; i < items.Count; i++)
+            if (items[i].SenderId is Guid id) items[i] = items[i] with { SenderName = names.GetValueOrDefault(id) };
         return new(items, hasMore ? items[^1].Sequence : null);
     }
 
@@ -84,12 +95,13 @@ public class MessageReader(AppDbContext db, IMessageEncryptionService? encryptio
             {
                 var original = originals.GetValueOrDefault(replyId);
                 var isExpired = original?.ExpiresAt != null && original.ExpiresAt <= DateTime.UtcNow;
-                var decOriginalContent = original != null ? _encryption.Decrypt(original.Content) : null;
+                var originalContent = !isExpired && original?.Content != null ? _encryption.Decrypt(original.Content) : null;
                 reply = original == null ? new(replyId, null, null, false) :
                     isExpired ? new(replyId, null, "Tin nhắn gốc đã hết hạn", false) :
                     new(replyId, original.SenderId is Guid sender ? senders.GetValueOrDefault(sender)?.FullName : null,
-                        original.Type == MessageType.CallLog ? "Cuộc gọi" : original.Type == MessageType.Sticker ? "Sticker" : decOriginalContent is { Length: > 80 } text ? text[..80] + "…" : decOriginalContent, true, original.Sequence) :
-                        original.Type == MessageType.Gif ? "GIF từ GIPHY" : original.Content is { Length: > 80 } text ? text[..80] + "…" : original.Content, true, original.Sequence);
+                        original.Type == MessageType.CallLog ? "Cuộc gọi" : original.Type == MessageType.Sticker ? "Sticker" :
+                        original.Type == MessageType.Gif ? "GIF từ GIPHY" : originalContent is { Length: > 80 } text ? text[..80] + "…" : originalContent,
+                        true, original.Sequence);
             }
             return MessageService.ToResponse(m, _encryption) with {
                 SenderName = m.SenderId is Guid author ? senders.GetValueOrDefault(author)?.FullName : null,

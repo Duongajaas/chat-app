@@ -2,6 +2,8 @@ using System.Security.Claims;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ChatApp.Common;
 using ChatApp.Controllers;
 using ChatApp.DTOs;
@@ -158,12 +160,15 @@ public class UserAvatarIntegrationTests(PostgresFixture fixture) : IClassFixture
         }
         using (var form = Form())
             Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync("/api/users/me/avatar", form)).StatusCode);
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
         UserResponse profile;
         using (var form = Form())
         {
             var response = await sender.PostAsync("/api/users/me/avatar", form);
             response.EnsureSuccessStatusCode();
-            profile = (await response.Content.ReadFromJsonAsync<UserResponse>())!;
+            profile = (await response.Content.ReadFromJsonAsync<UserResponse>(options))!;
+            Assert.Equal(user.Role, profile.Role);
+            Assert.Equal(user.IsFlagged, profile.IsFlagged);
         }
         var image = await anonymous.GetAsync(profile.AvatarUrl);
         Assert.Equal(HttpStatusCode.OK, image.StatusCode);
@@ -172,6 +177,6 @@ public class UserAvatarIntegrationTests(PostgresFixture fixture) : IClassFixture
         using var cached = new HttpRequestMessage(HttpMethod.Get, profile.AvatarUrl);
         cached.Headers.IfNoneMatch.Add(image.Headers.ETag!);
         Assert.Equal(HttpStatusCode.NotModified, (await anonymous.SendAsync(cached)).StatusCode);
-        Assert.Equal(profile.AvatarUrl, (await sender.GetFromJsonAsync<UserResponse>("/api/users/me"))!.AvatarUrl);
+        Assert.Equal(profile.AvatarUrl, (await sender.GetFromJsonAsync<UserResponse>("/api/users/me", options))!.AvatarUrl);
     }
 }
