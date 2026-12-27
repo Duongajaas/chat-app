@@ -1,0 +1,59 @@
+# Chạy trên lb1 và lb2, độc lập với Docker-compose.yml của website production.
+name: chatapp-lb
+services:
+  loadbalancer:
+    image: chatapp-lb:${LB_VERSION:-local}
+    build:
+      context: .
+      dockerfile: ChatApp.LoadBalancer/Dockerfile
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+        VITE_GIPHY_API_KEY: ${GIPHY_API_KEY:-}
+    # Bắt buộc: SSH tunnel bind trên 127.0.0.1 của host, mạng bridge sẽ không nhìn thấy.
+    network_mode: host
+    environment:
+      LoadBalancer__NodeId: ${LB_NODE_ID:?Set LB_NODE_ID to lb1 or lb2}
+      LoadBalancer__Affinity__Key: ${LB_AFFINITY_KEY:?Set LB_AFFINITY_KEY, identical on lb1 and lb2}
+      LoadBalancer__Listen: ${LB_LISTEN:-http://127.0.0.1:8088}
+      LoadBalancer__AdminListen: ${LB_ADMIN_LISTEN:-http://127.0.0.1:8089}
+      # Trống: chỉ chạy HTTP. Có giá trị: LoadBalancer__Listen chỉ còn chuyển hướng sang HTTPS.
+      LoadBalancer__Https__Listen: ${LB_HTTPS_LISTEN:-}
+      LoadBalancer__Https__CertificatePath: /etc/letsencrypt/live/${LB_CERT_NAME:-chatapp}/fullchain.pem
+      LoadBalancer__Https__KeyPath: /etc/letsencrypt/live/${LB_CERT_NAME:-chatapp}/privkey.pem
+      LoadBalancer__Https__AcmeRoot: /app/acme
+      # Trống: không tự chuyển IP.
+      LoadBalancer__Failover__PublicIpId: ${LB_VIP_ID:-}
+      LoadBalancer__Failover__VipUrl: ${LB_VIP_URL:-}
+      LoadBalancer__Failover__IpConfigId: ${LB_IP_CONFIG_ID:-}
+      LoadBalancer__Failover__PeerIpConfigId: ${LB_PEER_IP_CONFIG_ID:-}
+      RuntimeConfig: /app/runtime/loadbalancer.json
+      # Theo dõi file bằng polling: chạy đúng cả khi editor thay file bằng file mới.
+      DOTNET_USE_POLLING_FILE_WATCHER: "1"
+      DOTNET_GCHeapHardLimitPercent: "60"
+    volumes:
+      - ./lb-runtime:/app/runtime:ro
+      - ./lb-acme:/app/acme:ro
+      # Cả thư mục, vì file trong live/ là symlink sang archive/.
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    healthcheck:
+      # Liveness, không phải readiness: backend chết không phải lý do để coi LB là hỏng.
+      test: ["CMD-SHELL", "wget -q -O /dev/null $$LoadBalancer__Listen/lb/health/live || exit 1"]
+      interval: 15s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    # Root để mở cổng 80/443 và đọc khóa TLS (chỉ root đọc được); mọi quyền khác của root đã bị bỏ.
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    # Lớn hơn LoadBalancer:Timeouts:ShutdownSeconds (20s) để kịp kết thúc request đang chạy.
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
