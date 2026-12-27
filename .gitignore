@@ -7,3 +7,17 @@ chat-app-web/coverage/
 chat-app-web/test-results/
 tls/
 design/
+.local/
+node_modules/
+*.log
+.env.lb*
+!.env.lb.example
+lb-runtime/
+lb-acme/
+chatapp-lb.tar
+ChatApp.LoadBalancer/bin/
+ChatApp.LoadBalancer/obj/
+ChatApp.LoadBalancer.Tests/bin/
+ChatApp.LoadBalancer.Tests/obj/
+.env.production.*
+!.env.production.example
