@@ -27,9 +27,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
       - run: dotnet test ChatApp.Tests/ChatApp.Tests.csproj --configuration Release
+      - run: dotnet test ChatApp.LoadBalancer.Tests/ChatApp.LoadBalancer.Tests.csproj --configuration Release
       - run: dotnet tool install dotnet-ef --version 10.0.4 --tool-path /tmp/ef
       - run: /tmp/ef/dotnet-ef migrations has-pending-model-changes --project ChatApp/ChatApp.csproj
       - run: docker build -t chatapp-api:ci ChatApp
+      - run: docker build -t chatapp-lb:ci -f ChatApp.LoadBalancer/Dockerfile .
   frontend:
     runs-on: ubuntu-latest
     defaults:

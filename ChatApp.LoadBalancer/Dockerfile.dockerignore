@@ -1,0 +1,13 @@
+# Chỉ gửi vào build đúng những gì cần, để secret, tls/ và .local/ không bao giờ lọt vào image.
+*
+!ChatApp.LoadBalancer
+!chat-app-web
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/.env*
+**/*.tsbuildinfo
+chat-app-web/coverage
+chat-app-web/test-results
+ChatApp.LoadBalancer/runtime
